@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { FORM_LABEL, speakers, type Item } from '../lib/content'
 import type { Exercise } from '../lib/exercises'
 import { shuffle } from '../lib/exercises'
-import { play } from '../lib/audio'
+import { isNoListening, play, setNoListening, stop } from '../lib/audio'
 import { isCorrectManglish } from '../lib/answer'
 import { getProgress, useProgress } from '../lib/store'
 
@@ -43,6 +43,18 @@ function VerbChip({ item }: { item: Item }) {
   return <span className="chip">Verbe « {item.verb.inf} » · {FORM_LABEL[item.verb.form]}</span>
 }
 
+/** The phrase in writing: manglish, its script (if shown) and a manual speaker. */
+function Phrase({ item, auto = true }: { item: Item; auto?: boolean }) {
+  return (
+    <>
+      <VerbChip item={item} />
+      <div className="manglish xl">{item.manglish}</div>
+      <Script item={item} />
+      <Speaker item={item} auto={auto} />
+    </>
+  )
+}
+
 /* ---------------- Discover ---------------- */
 export function Discover({ item, onDone }: { item: Item; onDone: () => void }) {
   return (
@@ -69,16 +81,55 @@ const TIME_WORD: Record<string, [string, string]> = {
   pres: ['Ippol', 'maintenant'], past: ['Innale', 'hier'], fut: ['Naale', 'demain'], neg: ['', 'ne … pas'],
 }
 
+/** Audio prompt of a listening exercise: the speaker alone, or the written phrase. */
+function ListenPrompt({ item, readInstead, locked, onCantListen, onListenAgain }: {
+  item: Item; readInstead: boolean; locked: boolean; onCantListen: () => void; onListenAgain: () => void
+}) {
+  if (readInstead) return (
+    <>
+      <Phrase item={item} auto={false} />
+      <p className="tip"><span aria-hidden="true">🔇</span> Sans audio : lis la phrase et choisis sa traduction.</p>
+      {!locked && (
+        <div className="cant-listen">
+          <button type="button" onClick={onListenAgain}><span aria-hidden="true">🎧</span> Réactiver l’audio</button>
+        </div>
+      )}
+    </>
+  )
+  return (
+    <>
+      <Speaker item={item} size="lg" auto />
+      {!locked && (
+        <div className="cant-listen">
+          <button type="button" onClick={onCantListen}><span aria-hidden="true">🔇</span> Je ne peux pas écouter</button>
+        </div>
+      )}
+    </>
+  )
+}
+
+/** A listening exercise opens written once the session is in "no audio" mode. */
+const quietOn = (ex: ChoiceEx) => ex.kind === 'listen' && isNoListening()
+
 export function Choice({ ex, onAnswer, locked }: { ex: ChoiceEx; onAnswer: Answer; locked: boolean }) {
   const [picked, setPicked] = useState<string | null>(null)
-  useEffect(() => setPicked(null), [ex])
+  // Listening is not always possible (at work, in the train, no headphones…).
+  // Like Duolingo, offer to read the phrase instead: same exercise, no audio.
+  // The choice lasts the session, so "Écoute intensive" only needs one tap.
+  const [readInstead, setReadInstead] = useState(() => quietOn(ex))
+  const promptRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { setPicked(null); setReadInstead(quietOn(ex)) }, [ex])
   const showMl = ex.kind === 'toMl' || ex.kind === 'tense' || ex.kind === 'reply'
+  const noAudio = ex.kind === 'listen' && readInstead
   const choose = (o: Item) => {
     if (locked) return
     setPicked(o.id)
-    play(showMl ? o : ex.item)
+    if (!noAudio) play(showMl ? o : ex.item)
     onAnswer(o.id === ex.item.id, ex.item)
   }
+  // Keep keyboard and screen-reader users on the prompt they just changed.
+  const cantListen = () => { stop(); setNoListening(true); setReadInstead(true); promptRef.current?.focus() }
+  const listenAgain = () => { setNoListening(false); setReadInstead(false); promptRef.current?.focus() }
   const label = {
     toFr: 'Que veut dire ceci ?', toMl: 'Comment dit-on en malayalam ?', listen: 'Écoute et choisis la traduction',
     tense: 'Choisis le bon temps', reply: 'Que réponds-tu ?',
@@ -86,10 +137,12 @@ export function Choice({ ex, onAnswer, locked }: { ex: ChoiceEx; onAnswer: Answe
   return (
     <div className="ex">
       <p className="ex-label">{label}</p>
-      <div className="prompt">
-        {ex.kind === 'toFr' && <><VerbChip item={ex.item} /><div className="manglish xl">{ex.item.manglish}</div><Script item={ex.item} /><Speaker item={ex.item} auto /></>}
+      <div className="prompt" ref={promptRef} tabIndex={-1}>
+        {ex.kind === 'toFr' && <Phrase item={ex.item} />}
         {ex.kind === 'toMl' && <><VerbChip item={ex.item} /><div className="fr xl">« {ex.item.fr} »</div></>}
-        {ex.kind === 'listen' && <Speaker item={ex.item} size="lg" auto />}
+        {ex.kind === 'listen' && (
+          <ListenPrompt item={ex.item} readInstead={readInstead} locked={locked} onCantListen={cantListen} onListenAgain={listenAgain} />
+        )}
         {ex.kind === 'tense' && ex.item.verb && (
           <>
             <div className="manglish lg">Njaan {TIME_WORD[ex.item.verb.form][0].toLowerCase()}{TIME_WORD[ex.item.verb.form][0] ? ' ' : ''}____</div>

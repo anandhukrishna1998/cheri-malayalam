@@ -9,6 +9,13 @@ import { aiAudioUrl } from './ai'
 const cache = new Map<string, HTMLAudioElement>()
 let current: HTMLAudioElement | null = null
 
+// Listening is not always possible (at work, on the train…): once the learner taps
+// "Je ne peux pas écouter", the listening exercises of this session open written.
+// In memory only, so reloading the page gives the audio back.
+let noListening = false
+export const isNoListening = () => noListening
+export function setNoListening(value: boolean) { noListening = value }
+
 const url = (id: string) => `${import.meta.env.BASE_URL}audio/${id}.mp3`
 
 function get(item: Item) {

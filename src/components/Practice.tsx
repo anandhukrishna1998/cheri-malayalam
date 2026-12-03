@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Item } from '../lib/content'
 import { shuffle } from '../lib/exercises'
 import { dueItems, learnedItems, learnedVerbForms, weakItems } from '../lib/game'
-import { play } from '../lib/audio'
+import { isNoListening, play } from '../lib/audio'
 import { sfx } from '../lib/sfx'
 import { useProgress } from '../lib/store'
 
@@ -11,10 +11,11 @@ export type PracticeMode = 'review' | 'weak' | 'listen' | 'verbs' | 'chrono'
 export function PracticeHub({ onStart }: { onStart: (mode: PracticeMode) => void }) {
   const p = useProgress()
   const learned = learnedItems(p).length
+  const quiet = isNoListening()
   const modes: { id: PracticeMode; emoji: string; title: string; desc: string; count: number; min: number }[] = [
     { id: 'review', emoji: '🔁', title: 'Révision du jour', desc: 'Les mots qu’il est temps de revoir, pour ne pas les oublier.', count: dueItems(p).length, min: 1 },
     { id: 'weak', emoji: '🩹', title: 'Mes erreurs', desc: 'Les mots qui te posent le plus de problèmes.', count: weakItems(p).length, min: 1 },
-    { id: 'listen', emoji: '👂', title: 'Écoute intensive', desc: 'Uniquement à l’oreille : entraîne ta compréhension.', count: learned, min: 4 },
+    { id: 'listen', emoji: '👂', title: 'Écoute intensive', desc: quiet ? 'Sans audio : les phrases s’affichent à l’écrit.' : 'Uniquement à l’oreille : entraîne ta compréhension.', count: learned, min: 4 },
     { id: 'verbs', emoji: '🏃', title: 'Les verbes', desc: 'Présent, passé, futur, négatif : choisis la bonne forme.', count: learnedVerbForms(p).length, min: 2 },
     { id: 'chrono', emoji: '⚡', title: 'Défi chrono', desc: `60 secondes, un maximum de bonnes réponses. Record : ${p.chronoBest}`, count: learned, min: 8 },
   ]
